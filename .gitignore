@@ -1,0 +1,10 @@
+.env
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/raw/*.csv
+data/processed/*.csv
+credentials/
+!credentials/.gitkeep
