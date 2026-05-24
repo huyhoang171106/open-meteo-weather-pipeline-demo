@@ -1,59 +1,82 @@
 from __future__ import annotations
 
 import csv
-import random
-from datetime import datetime, timedelta
+import json
 from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 
-CHANNELS = ["organic", "paid_search", "social", "email", "referral"]
-PRODUCTS = ["starter", "pro", "enterprise", "student"]
-REGIONS = ["hcm", "ha_noi", "da_nang", "can_tho", "remote"]
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+DEFAULT_CITIES = {
+    "ho_chi_minh": {"latitude": 10.8231, "longitude": 106.6297, "timezone": "Asia/Bangkok"},
+    "ha_noi": {"latitude": 21.0278, "longitude": 105.8342, "timezone": "Asia/Bangkok"},
+    "da_nang": {"latitude": 16.0544, "longitude": 108.2022, "timezone": "Asia/Bangkok"},
+}
+
+HOURLY_FIELDS = [
+    "temperature_2m",
+    "relative_humidity_2m",
+    "precipitation",
+    "wind_speed_10m",
+]
 
 
-def generate_events(output_path: Path, rows: int, seed: int = 42) -> Path:
+def fetch_weather(output_path: Path, past_days: int, cities: list[str] | None = None) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    random.seed(seed)
-
-    start = datetime(2026, 1, 1)
-    fieldnames = [
-        "event_id",
-        "event_time",
-        "user_id",
-        "channel",
-        "product",
-        "region",
-        "quantity",
-        "unit_price",
-    ]
+    selected_cities = cities or list(DEFAULT_CITIES.keys())
 
     with output_path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer = csv.DictWriter(
+            file,
+            fieldnames=[
+                "city",
+                "timestamp",
+                "temperature_2m",
+                "relative_humidity_2m",
+                "precipitation",
+                "wind_speed_10m",
+            ],
+        )
         writer.writeheader()
 
-        for event_id in range(1, rows + 1):
-            product = random.choice(PRODUCTS)
-            quantity = random.randint(1, 5)
-            writer.writerow(
-                {
-                    "event_id": event_id,
-                    "event_time": (start + timedelta(minutes=random.randint(0, 60 * 24 * 89))).isoformat(),
-                    "user_id": f"U{random.randint(1, max(100, rows // 20)):06d}",
-                    "channel": random.choice(CHANNELS),
-                    "product": product,
-                    "region": random.choice(REGIONS),
-                    "quantity": quantity,
-                    "unit_price": _price_for(product),
-                }
-            )
+        for city in selected_cities:
+            if city not in DEFAULT_CITIES:
+                available = ", ".join(DEFAULT_CITIES)
+                raise ValueError(f"Unknown city '{city}'. Available cities: {available}")
+
+            payload = _request_city_weather(city, past_days)
+            hourly = payload["hourly"]
+            times = hourly["time"]
+
+            for index, timestamp in enumerate(times):
+                writer.writerow(
+                    {
+                        "city": city,
+                        "timestamp": timestamp,
+                        "temperature_2m": hourly["temperature_2m"][index],
+                        "relative_humidity_2m": hourly["relative_humidity_2m"][index],
+                        "precipitation": hourly["precipitation"][index],
+                        "wind_speed_10m": hourly["wind_speed_10m"][index],
+                    }
+                )
 
     return output_path
 
 
-def _price_for(product: str) -> int:
-    return {
-        "starter": 19000,
-        "student": 29000,
-        "pro": 99000,
-        "enterprise": 299000,
-    }[product]
+def _request_city_weather(city: str, past_days: int) -> dict:
+    city_config = DEFAULT_CITIES[city]
+    query = urlencode(
+        {
+            "latitude": city_config["latitude"],
+            "longitude": city_config["longitude"],
+            "hourly": ",".join(HOURLY_FIELDS),
+            "past_days": past_days,
+            "forecast_days": 0,
+            "timezone": city_config["timezone"],
+        }
+    )
+
+    with urlopen(f"{OPEN_METEO_FORECAST_URL}?{query}", timeout=60) as response:
+        return json.loads(response.read().decode("utf-8"))

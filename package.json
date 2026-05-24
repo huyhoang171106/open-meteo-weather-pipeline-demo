@@ -1,0 +1,12 @@
+{
+  "name": "open-meteo-weather-pipeline-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:workbook": "node scripts/build_weather_workbook.mjs"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}
